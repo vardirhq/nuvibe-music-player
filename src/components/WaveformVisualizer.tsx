@@ -1,0 +1,233 @@
+import { useEffect, useRef, useState } from 'react';
+import { audioPlayer } from '../services/audioPlayer';
+import { visualizerService } from '../services/visualizerService';
+import { usePlayerStore } from '../store/playerStore';
+
+interface WaveformVisualizerProps {
+  height?: number;
+  onSeek?: (time: number) => void;
+}
+
+export default function WaveformVisualizer({ height = 120, onSeek }: WaveformVisualizerProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const animationFrameRef = useRef<number | null>(null);
+  const { playbackState, currentTime, currentTrack } = usePlayerStore();
+  const [isHovering, setIsHovering] = useState(false);
+  const [hoverPosition, setHoverPosition] = useState<number | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    // Set canvas size
+    const updateCanvasSize = () => {
+      canvas.width = canvas.offsetWidth || window.innerWidth;
+      canvas.height = height;
+    };
+    updateCanvasSize();
+
+    // Initialize visualizer service
+    const initVisualizer = () => {
+      const audioElement = audioPlayer.getAudioElement();
+      if (!audioElement) {
+        return false;
+      }
+
+      if (visualizerService.isReady()) {
+        visualizerService.resume();
+        return true;
+      }
+
+      if (visualizerService.initialize(audioElement)) {
+        visualizerService.resume();
+        return true;
+      }
+
+      return false;
+    };
+
+    if (!initVisualizer()) {
+      const retryInterval = setInterval(() => {
+        if (initVisualizer()) {
+          clearInterval(retryInterval);
+        }
+      }, 500);
+
+      return () => {
+        clearInterval(retryInterval);
+        if (animationFrameRef.current) {
+          cancelAnimationFrame(animationFrameRef.current);
+        }
+      };
+    }
+
+    const draw = () => {
+      if (!canvas || !ctx) return;
+
+      const dataArray = visualizerService.getFrequencyData();
+      const analyser = visualizerService.getAnalyser();
+      
+      if (!dataArray || !analyser) {
+        ctx.fillStyle = 'rgba(10, 10, 15, 0.3)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        animationFrameRef.current = requestAnimationFrame(draw);
+        return;
+      }
+
+      const bufferLength = analyser.frequencyBinCount;
+      const centerY = canvas.height / 2;
+      const sliceWidth = canvas.width / bufferLength;
+
+      // Clear canvas
+      ctx.fillStyle = 'rgba(10, 10, 15, 0.3)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Draw waveform
+      if (playbackState === 'playing') {
+        // Top waveform
+        const gradient1 = ctx.createLinearGradient(0, 0, 0, centerY);
+        gradient1.addColorStop(0, '#ec4899');
+        gradient1.addColorStop(1, '#6366f1');
+        ctx.strokeStyle = gradient1;
+        ctx.lineWidth = 2;
+
+        ctx.beginPath();
+        let x = 0;
+        for (let i = 0; i < bufferLength; i++) {
+          const v = dataArray[i] / 255.0;
+          const y = centerY - (v * centerY * 0.7);
+
+          if (i === 0) {
+            ctx.moveTo(x, y);
+          } else {
+            ctx.lineTo(x, y);
+          }
+          x += sliceWidth;
+        }
+        ctx.stroke();
+
+        // Bottom waveform
+        const gradient2 = ctx.createLinearGradient(0, centerY, 0, canvas.height);
+        gradient2.addColorStop(0, '#6366f1');
+        gradient2.addColorStop(1, '#8b5cf6');
+        ctx.strokeStyle = gradient2;
+
+        ctx.beginPath();
+        x = 0;
+        for (let i = 0; i < bufferLength; i++) {
+          const v = dataArray[i] / 255.0;
+          const y = centerY + (v * centerY * 0.7);
+
+          if (i === 0) {
+            ctx.moveTo(x, y);
+          } else {
+            ctx.lineTo(x, y);
+          }
+          x += sliceWidth;
+        }
+        ctx.stroke();
+      } else {
+        // Draw idle waveform
+        ctx.strokeStyle = 'rgba(99, 102, 241, 0.3)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, centerY);
+        ctx.lineTo(canvas.width, centerY);
+        ctx.stroke();
+      }
+
+      // Draw progress indicator
+      if (currentTrack) {
+        const duration = audioPlayer.getDuration() || currentTrack.duration_ms || 0;
+        if (duration > 0) {
+          const progress = currentTime / duration;
+          const progressX = progress * canvas.width;
+
+          // Draw progress line
+          ctx.strokeStyle = '#6366f1';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(progressX, 0);
+          ctx.lineTo(progressX, canvas.height);
+          ctx.stroke();
+
+          // Draw progress glow
+          ctx.shadowBlur = 15;
+          ctx.shadowColor = '#6366f1';
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+        }
+      }
+
+      // Draw hover indicator
+      if (isHovering && hoverPosition !== null) {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(hoverPosition, 0);
+        ctx.lineTo(hoverPosition, canvas.height);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      animationFrameRef.current = requestAnimationFrame(draw);
+    };
+
+    draw();
+
+    return () => {
+      if (animationFrameRef.current) {
+        cancelAnimationFrame(animationFrameRef.current);
+        animationFrameRef.current = null;
+      }
+    };
+  }, [height, playbackState, currentTime, currentTrack, isHovering, hoverPosition]);
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    setHoverPosition(x);
+  };
+
+  const handleMouseLeave = () => {
+    setIsHovering(false);
+    setHoverPosition(null);
+  };
+
+  const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (!onSeek || !currentTrack) return;
+
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const progress = x / canvas.width;
+
+    const duration = audioPlayer.getDuration() || currentTrack.duration_ms || 0;
+    if (duration > 0) {
+      const seekTime = progress * duration;
+      onSeek(seekTime);
+    }
+  };
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className="w-full cursor-pointer"
+      style={{ height: `${height}px` }}
+      onMouseEnter={() => setIsHovering(true)}
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
+      onClick={handleClick}
+    />
+  );
+}
+
