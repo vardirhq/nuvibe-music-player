@@ -2,20 +2,22 @@ import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { usePlayerStore } from '../store/playerStore';
 import { getArtwork } from '../api/tauriCommands';
+import { useThemeStore } from '../store/themeStore';
 
 export default function DynamicBackground() {
   const { currentTrack } = usePlayerStore();
+  const mode = useThemeStore((state) => state.mode);
   const [artwork, setArtwork] = useState<string | null>(null);
-  const [dominantColor, setDominantColor] = useState<string>('#0a0a0f');
+  const [dominantColor, setDominantColor] = useState<string>(mode === 'light' ? '#f4efe7' : '#0a0a0f');
 
   useEffect(() => {
     if (currentTrack?.artwork_hash) {
       loadArtwork(currentTrack.artwork_hash);
     } else {
       setArtwork(null);
-      setDominantColor('#0a0a0f');
+      setDominantColor(mode === 'light' ? '#f4efe7' : '#0a0a0f');
     }
-  }, [currentTrack]);
+  }, [currentTrack, mode]);
 
   async function loadArtwork(hash: string) {
     try {
@@ -55,10 +57,15 @@ export default function DynamicBackground() {
         g = Math.floor(g / pixelCount);
         b = Math.floor(b / pixelCount);
 
-        // Darken the color for better contrast
-        r = Math.floor(r * 0.3);
-        g = Math.floor(g * 0.3);
-        b = Math.floor(b * 0.3);
+        if (mode === 'light') {
+          r = Math.min(255, Math.floor(r * 0.35 + 166));
+          g = Math.min(255, Math.floor(g * 0.35 + 166));
+          b = Math.min(255, Math.floor(b * 0.35 + 166));
+        } else {
+          r = Math.floor(r * 0.3);
+          g = Math.floor(g * 0.3);
+          b = Math.floor(b * 0.3);
+        }
 
         const color = `rgb(${r}, ${g}, ${b})`;
         setDominantColor(color);
@@ -84,7 +91,7 @@ export default function DynamicBackground() {
               backgroundImage: `url(data:image/jpeg;base64,${artwork})`,
               backgroundSize: 'cover',
               backgroundPosition: 'center',
-              filter: 'blur(80px) brightness(0.3)',
+              filter: mode === 'light' ? 'blur(80px) brightness(1.15) saturate(0.8)' : 'blur(80px) brightness(0.3)',
               transform: 'scale(1.2)',
             }}
           />
@@ -103,4 +110,3 @@ export default function DynamicBackground() {
     </div>
   );
 }
-

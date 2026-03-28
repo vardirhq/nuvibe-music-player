@@ -54,8 +54,9 @@ class VisualizerService {
     if (!this.analyser || !this.dataArray) {
       return null;
     }
-    this.analyser.getByteFrequencyData(this.dataArray);
-    return this.dataArray;
+    const frequencyData = new Uint8Array(this.dataArray.length);
+    this.analyser.getByteFrequencyData(frequencyData);
+    return frequencyData;
   }
 
   resume(): Promise<void> {
@@ -71,4 +72,3 @@ class VisualizerService {
 }
 
 export const visualizerService = new VisualizerService();
-

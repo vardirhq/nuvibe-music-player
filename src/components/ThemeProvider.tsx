@@ -1,8 +1,10 @@
 import { useEffect } from 'react';
 import { useThemeStore } from '../store/themeStore';
+import { useAppSettingsStore } from '../store/appSettingsStore';
 
 export default function ThemeProvider({ children }: { children: React.ReactNode }) {
   const { mode, getAccentColorValue } = useThemeStore();
+  const settings = useAppSettingsStore((state) => state.settings);
   const accentColor = getAccentColorValue();
 
   useEffect(() => {
@@ -45,10 +47,12 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
       root.classList.add('dark-theme');
       root.classList.remove('light-theme');
     }
+
+    root.dataset.fontScale = settings?.appearance.font_scale ?? 'default';
+    root.dataset.shellDensity = settings?.appearance.shell_density ?? 'default';
     
     console.log('[ThemeProvider] Applied theme:', { mode, accentColor });
-  }, [mode, accentColor]);
+  }, [mode, accentColor, settings?.appearance.font_scale, settings?.appearance.shell_density]);
 
   return <>{children}</>;
 }
-

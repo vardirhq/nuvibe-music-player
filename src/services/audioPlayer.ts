@@ -6,6 +6,8 @@ class AudioPlayerService {
   private playbackState: 'playing' | 'paused' | 'stopped' = 'stopped';
   private onStateChange?: (state: 'playing' | 'paused' | 'stopped') => void;
   private onTimeUpdate?: (time: number) => void;
+  private onDurationChange?: (duration: number) => void;
+  private onTrackStart?: (track: TrackMetadata) => void;
   private onTrackEnd?: () => void;
 
   constructor() {
@@ -19,6 +21,11 @@ class AudioPlayerService {
 
     this.audio.addEventListener('loadedmetadata', () => {
       console.log('[AudioPlayer] Metadata loaded, duration:', this.audio?.duration);
+      this.notifyDurationChange();
+    });
+
+    this.audio.addEventListener('durationchange', () => {
+      this.notifyDurationChange();
     });
 
     this.audio.addEventListener('timeupdate', () => {
@@ -54,6 +61,7 @@ class AudioPlayerService {
     this.audio.addEventListener('error', (e) => {
       console.error('[AudioPlayer] Error:', e);
       this.playbackState = 'stopped';
+      this.notifyDurationChange();
       if (this.onStateChange) {
         this.onStateChange('stopped');
       }
@@ -98,7 +106,7 @@ class AudioPlayerService {
           resolve();
         };
 
-        const onError = (e: Event) => {
+        const onError = () => {
           this.audio?.removeEventListener('canplay', onCanPlay);
           this.audio?.removeEventListener('error', onError);
           reject(new Error('Failed to load audio file'));
@@ -110,6 +118,10 @@ class AudioPlayerService {
 
       await this.audio.play();
       this.playbackState = 'playing';
+      this.notifyDurationChange();
+      if (this.currentTrack && this.onTrackStart) {
+        this.onTrackStart(this.currentTrack);
+      }
       if (this.onStateChange) {
         this.onStateChange('playing');
       }
@@ -151,6 +163,7 @@ class AudioPlayerService {
     }
     this.playbackState = 'stopped';
     this.currentTrack = null;
+    this.notifyDurationChange(0);
     if (this.onStateChange) {
       this.onStateChange('stopped');
     }
@@ -196,11 +209,24 @@ class AudioPlayerService {
     this.onTimeUpdate = callback;
   }
 
+  setOnDurationChange(callback: (duration: number) => void) {
+    this.onDurationChange = callback;
+  }
+
+  setOnTrackStart(callback: (track: TrackMetadata) => void) {
+    this.onTrackStart = callback;
+  }
+
   setOnTrackEnd(callback: () => void) {
     this.onTrackEnd = callback;
+  }
+
+  private notifyDurationChange(duration = this.getDuration()) {
+    if (this.onDurationChange) {
+      this.onDurationChange(duration);
+    }
   }
 }
 
 // Export singleton instance
 export const audioPlayer = new AudioPlayerService();
-

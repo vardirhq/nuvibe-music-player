@@ -10,6 +10,7 @@ interface PlayerState {
   currentTrack: TrackMetadata | null;
   playbackState: PlaybackState;
   currentTime: number; // in milliseconds
+  duration: number; // in milliseconds
   volume: number; // 0-100
   
   // Queue
@@ -29,12 +30,14 @@ interface PlayerState {
   setCurrentTrack: (track: TrackMetadata | null) => void;
   setPlaybackState: (state: PlaybackState) => void;
   setCurrentTime: (time: number) => void;
+  setDuration: (duration: number) => void;
   setVolume: (volume: number) => void;
   setQueue: (tracks: TrackMetadata[]) => void;
   addToQueue: (tracks: TrackMetadata[]) => void;
   setQueueIndex: (index: number) => void;
   setPlaybackSource: (source: PlaybackSource, tracks: TrackMetadata[], index: number) => void;
   toggleShuffle: () => void;
+  setShuffle: (shuffle: boolean) => void;
   setRepeat: (mode: RepeatMode) => void;
   nextTrack: () => Promise<boolean>; // Returns true if next track was found and set
   previousTrack: () => Promise<boolean>; // Returns true if previous track was found and set
@@ -44,6 +47,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   currentTrack: null,
   playbackState: 'stopped',
   currentTime: 0,
+  duration: 0,
   volume: 100,
   queue: [],
   queueIndex: -1,
@@ -53,9 +57,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   shuffle: false,
   repeat: 'off',
   
-  setCurrentTrack: (track) => set({ currentTrack: track }),
+  setCurrentTrack: (track) => set({
+    currentTrack: track,
+    currentTime: 0,
+    duration: track?.duration_ms ?? 0,
+  }),
   setPlaybackState: (state) => set({ playbackState: state }),
   setCurrentTime: (time) => set({ currentTime: time }),
+  setDuration: (duration) => set({ duration }),
   setVolume: (volume) => set({ volume }),
   setQueue: (tracks) => set({ queue: tracks, queueIndex: 0 }),
   addToQueue: (tracks) => set((state) => ({ queue: [...state.queue, ...tracks] })),
@@ -66,6 +75,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     sourceIndex: index 
   }),
   toggleShuffle: () => set((state) => ({ shuffle: !state.shuffle })),
+  setShuffle: (shuffle) => set({ shuffle }),
   setRepeat: (mode) => set({ repeat: mode }),
   
   nextTrack: async () => {
@@ -213,4 +223,3 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     return false;
   },
 }));
-

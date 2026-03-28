@@ -4,60 +4,27 @@ import { usePlayerStore } from '../store/playerStore';
 import { getTrackFilePath, getArtwork } from '../api/tauriCommands';
 import { audioPlayer } from '../services/audioPlayer';
 import { Play, Pause, SkipBack, SkipForward, Volume2, Shuffle, Repeat, Repeat1 } from 'lucide-react';
+import { useThemeColors } from '../hooks/useThemeColors';
 
 export default function NowPlayingBar() {
-  const {
-    currentTrack,
-    playbackState,
-    currentTime,
-    volume,
-    shuffle,
-    repeat,
-    toggleShuffle,
-    setRepeat,
-    nextTrack,
-    previousTrack,
-    setCurrentTime,
-    setVolume,
-  } = usePlayerStore();
+  const currentTrack = usePlayerStore((state) => state.currentTrack);
+  const playbackState = usePlayerStore((state) => state.playbackState);
+  const shuffle = usePlayerStore((state) => state.shuffle);
+  const repeat = usePlayerStore((state) => state.repeat);
+  const playbackSource = usePlayerStore((state) => state.playbackSource);
+  const toggleShuffle = usePlayerStore((state) => state.toggleShuffle);
+  const setRepeat = usePlayerStore((state) => state.setRepeat);
+  const nextTrack = usePlayerStore((state) => state.nextTrack);
+  const previousTrack = usePlayerStore((state) => state.previousTrack);
 
   const [artwork, setArtwork] = useState<string | null>(null);
-  const [duration, setDuration] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
-
-  // Sync duration from audio player
-  useEffect(() => {
-    const updateDuration = () => {
-      const dur = audioPlayer.getDuration();
-      if (dur > 0) {
-        setDuration(dur);
-      } else if (currentTrack) {
-        setDuration(currentTrack.duration_ms || 0);
-      }
-    };
-
-    // Update immediately
-    updateDuration();
-
-    // Update periodically to catch duration when it loads
-    const interval = setInterval(updateDuration, 500);
-    return () => clearInterval(interval);
-  }, [currentTrack]);
+  const themeColors = useThemeColors();
 
   useEffect(() => {
     if (currentTrack?.artwork_hash) {
       loadArtwork(currentTrack.artwork_hash);
     } else {
       setArtwork(null);
-    }
-  }, [currentTrack]);
-
-  useEffect(() => {
-    const dur = audioPlayer.getDuration();
-    if (dur > 0) {
-      setDuration(dur);
-    } else if (currentTrack) {
-      setDuration(currentTrack.duration_ms || 0);
     }
   }, [currentTrack]);
 
@@ -91,62 +58,12 @@ export default function NowPlayingBar() {
     }
   };
 
-  const handleSeek = (newTime: number) => {
-    try {
-      audioPlayer.seek(newTime);
-      // Don't set currentTime here - let the audio player update it naturally
-    } catch (error) {
-      console.error('Failed to seek:', error);
-    }
-  };
-
-  const handleProgressChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const newTime = parseInt(e.target.value);
-    setCurrentTime(newTime);
-    setIsDragging(true);
-  };
-
-  const handleProgressMouseUp = () => {
-    if (isDragging && currentTime !== undefined) {
-      handleSeek(currentTime);
-      setIsDragging(false);
-    }
-  };
-
   const handleNext = async () => {
-    const hasNext = await nextTrack();
-    if (hasNext) {
-      const updatedTrack = usePlayerStore.getState().currentTrack;
-      if (updatedTrack) {
-        try {
-          const filePath = await getTrackFilePath(updatedTrack.id);
-          if (!filePath) {
-            throw new Error('File path not found for track');
-          }
-          await audioPlayer.playTrack(updatedTrack, filePath);
-        } catch (error) {
-          console.error('Failed to play next track:', error);
-        }
-      }
-    }
+    await nextTrack();
   };
 
   const handlePrevious = async () => {
-    const hasPrev = await previousTrack();
-    if (hasPrev) {
-      const updatedTrack = usePlayerStore.getState().currentTrack;
-      if (updatedTrack) {
-        try {
-          const filePath = await getTrackFilePath(updatedTrack.id);
-          if (!filePath) {
-            throw new Error('File path not found for track');
-          }
-          await audioPlayer.playTrack(updatedTrack, filePath);
-        } catch (error) {
-          console.error('Failed to play previous track:', error);
-        }
-      }
-    }
+    await previousTrack();
   };
 
   const cycleRepeat = () => {
@@ -167,7 +84,7 @@ export default function NowPlayingBar() {
   }
 
   return (
-    <div className="h-20 bg-[#0f0f15] border-t border-white/[0.06] flex items-center px-6 gap-4 backdrop-blur-sm">
+    <div className="h-20 flex items-center px-6 gap-4 backdrop-blur-sm border-t theme-divider" style={{ backgroundColor: 'var(--app-panel-overlay)' }}>
       {/* Artwork */}
       <AnimatePresence mode="wait">
         {artwork ? (
@@ -188,9 +105,9 @@ export default function NowPlayingBar() {
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.8, opacity: 0 }}
             transition={{ duration: 0.3 }}
-            className="w-14 h-14 rounded-lg bg-white/[0.03] border border-white/[0.06] flex items-center justify-center"
+            className="w-14 h-14 rounded-lg theme-panel flex items-center justify-center"
           >
-            <Volume2 size={20} className="text-gray-500" />
+            <Volume2 size={20} className="theme-text-tertiary" />
           </motion.div>
         )}
       </AnimatePresence>
@@ -211,9 +128,9 @@ export default function NowPlayingBar() {
           initial={{ opacity: 0, y: 5 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.1, duration: 0.3 }}
-          className="text-xs text-gray-400 truncate"
+          className="text-xs theme-text-secondary truncate"
         >
-          {currentTrack.artist}
+          {currentTrack.artist} • {formatPlaybackSource(playbackSource)}
         </motion.div>
       </div>
 
@@ -224,8 +141,9 @@ export default function NowPlayingBar() {
           whileHover={{ scale: 1.1 }}
           whileTap={{ scale: 0.95 }}
           className={`p-2 rounded-lg transition-all duration-200 ${
-            shuffle ? 'text-[#6366f1] bg-[#6366f1]/10' : 'text-gray-400 hover:text-white hover:bg-white/[0.04]'
+            shuffle ? '' : 'theme-text-secondary hover:text-[color:var(--text-primary)] theme-hover-surface'
           }`}
+          style={shuffle ? { color: themeColors.accent, backgroundColor: themeColors.accentRgba(0.12) } : {}}
         >
           <Shuffle size={18} strokeWidth={shuffle ? 2.5 : 2} />
         </motion.button>
@@ -233,7 +151,7 @@ export default function NowPlayingBar() {
           onClick={handlePrevious}
           whileHover={{ scale: 1.1, x: -2 }}
           whileTap={{ scale: 0.95 }}
-          className="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/[0.04] transition-colors duration-200"
+          className="p-2 rounded-lg theme-text-secondary hover:text-[color:var(--text-primary)] theme-hover-surface transition-colors duration-200"
         >
           <SkipBack size={20} />
         </motion.button>
@@ -241,7 +159,11 @@ export default function NowPlayingBar() {
           onClick={handlePlayPause}
           whileHover={{ scale: 1.1 }}
           whileTap={{ scale: 0.9 }}
-          className="p-2.5 rounded-lg bg-[#6366f1] text-white hover:bg-[#5856eb] transition-colors duration-200 shadow-md shadow-[#6366f1]/20"
+          className="p-2.5 rounded-lg text-white transition-colors duration-200 shadow-md"
+          style={{
+            backgroundColor: themeColors.accent,
+            boxShadow: `0 8px 20px ${themeColors.accentRgba(0.24)}`,
+          }}
         >
           <AnimatePresence mode="wait">
             {playbackState === 'playing' ? (
@@ -271,7 +193,7 @@ export default function NowPlayingBar() {
           onClick={handleNext}
           whileHover={{ scale: 1.1, x: 2 }}
           whileTap={{ scale: 0.95 }}
-          className="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/[0.04] transition-colors duration-200"
+          className="p-2 rounded-lg theme-text-secondary hover:text-[color:var(--text-primary)] theme-hover-surface transition-colors duration-200"
         >
           <SkipForward size={20} />
         </motion.button>
@@ -280,56 +202,101 @@ export default function NowPlayingBar() {
           whileHover={{ scale: 1.1 }}
           whileTap={{ scale: 0.95 }}
           className={`p-2 rounded-lg transition-colors duration-200 ${
-            repeat !== 'off' ? 'text-[#6366f1] bg-[#6366f1]/10' : 'text-gray-400 hover:text-white hover:bg-white/[0.04]'
+            repeat !== 'off' ? '' : 'theme-text-secondary hover:text-[color:var(--text-primary)] theme-hover-surface'
           }`}
+          style={repeat !== 'off' ? { color: themeColors.accent, backgroundColor: themeColors.accentRgba(0.12) } : {}}
         >
           {repeat === 'one' ? <Repeat1 size={18} strokeWidth={2.5} /> : <Repeat size={18} strokeWidth={repeat !== 'off' ? 2.5 : 2} />}
         </motion.button>
       </div>
 
       {/* Progress */}
-      <div className="flex-1 flex items-center gap-3 max-w-md">
-        <span className="text-xs text-gray-500 w-14 text-right font-mono">
-          {formatTime(currentTime)}
-        </span>
-        <div className="flex-1 relative">
-          <input
-            type="range"
-            min="0"
-            max={duration || 100}
-            value={currentTime}
-            onChange={handleProgressChange}
-            onMouseUp={handleProgressMouseUp}
-            className="w-full h-1 bg-white/[0.08] rounded-full appearance-none cursor-pointer"
-            style={{
-              background: `linear-gradient(to right, #6366f1 0%, #6366f1 ${(currentTime / (duration || 1)) * 100}%, rgba(255,255,255,0.08) ${(currentTime / (duration || 1)) * 100}%, rgba(255,255,255,0.08) 100%)`
-            }}
-          />
-        </div>
-        <span className="text-xs text-gray-500 w-14 font-mono">
-          {formatTime(duration)}
-        </span>
-      </div>
+      <PlaybackProgress accent={themeColors.accent} />
 
       {/* Volume */}
-      <div className="flex items-center gap-2.5 w-36">
-        <Volume2 size={18} className="text-gray-400" />
+      <VolumeSlider accent={themeColors.accent} />
+    </div>
+  );
+}
+
+function PlaybackProgress({ accent }: { accent: string }) {
+  const currentTime = usePlayerStore((state) => state.currentTime);
+  const duration = usePlayerStore((state) => state.duration);
+  const setCurrentTime = usePlayerStore((state) => state.setCurrentTime);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const handleSeek = (newTime: number) => {
+    try {
+      audioPlayer.seek(newTime);
+    } catch (error) {
+      console.error('Failed to seek:', error);
+    }
+  };
+
+  const handleProgressChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setCurrentTime(parseInt(e.target.value, 10));
+    setIsDragging(true);
+  };
+
+  const commitSeek = () => {
+    if (!isDragging) {
+      return;
+    }
+    handleSeek(currentTime);
+    setIsDragging(false);
+  };
+
+  const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
+
+  return (
+    <div className="flex-1 flex items-center gap-3 max-w-md">
+      <span className="text-xs theme-text-tertiary w-14 text-right font-mono">
+        {formatTime(currentTime)}
+      </span>
+      <div className="flex-1 relative">
         <input
           type="range"
           min="0"
-          max="100"
-          value={volume}
-          onChange={(e) => {
-            const newVolume = parseInt(e.target.value);
-            setVolume(newVolume);
-            audioPlayer.setVolume(newVolume / 100);
-          }}
-          className="flex-1 h-1 bg-white/[0.08] rounded-full appearance-none cursor-pointer"
+          max={duration || 100}
+          value={Math.min(currentTime, duration || currentTime)}
+          onChange={handleProgressChange}
+          onMouseUp={commitSeek}
+          onTouchEnd={commitSeek}
+          className="w-full h-1 rounded-full appearance-none cursor-pointer"
           style={{
-            background: `linear-gradient(to right, #6366f1 0%, #6366f1 ${volume}%, rgba(255,255,255,0.08) ${volume}%, rgba(255,255,255,0.08) 100%)`
+            background: `linear-gradient(to right, ${accent} 0%, ${accent} ${progress}%, rgba(255,255,255,0.08) ${progress}%, rgba(255,255,255,0.08) 100%)`
           }}
         />
       </div>
+      <span className="text-xs theme-text-tertiary w-14 font-mono">
+        {formatTime(duration)}
+      </span>
+    </div>
+  );
+}
+
+function VolumeSlider({ accent }: { accent: string }) {
+  const volume = usePlayerStore((state) => state.volume);
+  const setVolume = usePlayerStore((state) => state.setVolume);
+
+  return (
+    <div className="flex items-center gap-2.5 w-36">
+      <Volume2 size={18} className="theme-text-secondary" />
+      <input
+        type="range"
+        min="0"
+        max="100"
+        value={volume}
+        onChange={(e) => {
+          const newVolume = parseInt(e.target.value, 10);
+          setVolume(newVolume);
+          audioPlayer.setVolume(newVolume / 100);
+        }}
+        className="flex-1 h-1 rounded-full appearance-none cursor-pointer"
+        style={{
+          background: `linear-gradient(to right, ${accent} 0%, ${accent} ${volume}%, rgba(255,255,255,0.08) ${volume}%, rgba(255,255,255,0.08) 100%)`
+        }}
+      />
     </div>
   );
 }
@@ -341,3 +308,10 @@ function formatTime(ms: number): string {
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
+function formatPlaybackSource(source: string | null): string {
+  if (!source) {
+    return 'Standalone';
+  }
+
+  return source.charAt(0).toUpperCase() + source.slice(1);
+}

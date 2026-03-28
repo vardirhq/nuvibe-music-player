@@ -10,6 +10,7 @@ interface ThemeState {
   setMode: (mode: ThemeMode) => void;
   setAccentColor: (color: AccentColor) => void;
   setCustomAccentColor: (color: string) => void;
+  hydrateTheme: (theme: { mode: ThemeMode; accentColor: AccentColor; customAccentColor: string }) => void;
   getAccentColorValue: () => string;
 }
 
@@ -27,33 +28,16 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   mode: 'dark',
   accentColor: 'purple',
   customAccentColor: '#6366f1',
-  setMode: (mode) => {
-    set({ mode });
-    // Persist to localStorage
-    localStorage.setItem('nuvibe-theme-mode', mode);
-  },
-  setAccentColor: (color) => {
-    set({ accentColor: color });
-    localStorage.setItem('nuvibe-theme-accent', color);
-  },
-  setCustomAccentColor: (color) => {
-    set({ customAccentColor: color });
-    localStorage.setItem('nuvibe-theme-custom', color);
-  },
+  setMode: (mode) => set({ mode }),
+  setAccentColor: (color) => set({ accentColor: color }),
+  setCustomAccentColor: (color) => set({ customAccentColor: color }),
+  hydrateTheme: (theme) => set({
+    mode: theme.mode,
+    accentColor: theme.accentColor,
+    customAccentColor: theme.customAccentColor,
+  }),
   getAccentColorValue: () => {
     const { accentColor, customAccentColor } = get();
     return accentColor === 'custom' ? customAccentColor : accentColorMap[accentColor];
   },
 }));
-
-// Load theme from localStorage on initialization
-if (typeof window !== 'undefined') {
-  const savedMode = localStorage.getItem('nuvibe-theme-mode') as ThemeMode | null;
-  const savedAccent = localStorage.getItem('nuvibe-theme-accent') as AccentColor | null;
-  const savedCustom = localStorage.getItem('nuvibe-theme-custom');
-  
-  if (savedMode) useThemeStore.getState().setMode(savedMode);
-  if (savedAccent) useThemeStore.getState().setAccentColor(savedAccent);
-  if (savedCustom) useThemeStore.getState().setCustomAccentColor(savedCustom);
-}
-

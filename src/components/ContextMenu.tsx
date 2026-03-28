@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { createPortal } from 'react-dom';
 // Icons are passed as props, no need to import here
 
 export interface ContextMenuItem {
@@ -19,6 +20,8 @@ interface ContextMenuProps {
 
 export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
+  const offsetX = 2;
+  const offsetY = 4;
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -53,22 +56,29 @@ export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) 
       const viewportWidth = window.innerWidth;
       const viewportHeight = window.innerHeight;
 
-      let adjustedX = x;
-      let adjustedY = y;
+      let adjustedX = x + offsetX;
+      let adjustedY = y + offsetY;
 
-      if (x + rect.width > viewportWidth) {
+      if (adjustedX + rect.width > viewportWidth) {
         adjustedX = viewportWidth - rect.width - 10;
       }
-      if (y + rect.height > viewportHeight) {
+      if (adjustedY + rect.height > viewportHeight) {
         adjustedY = viewportHeight - rect.height - 10;
       }
+
+      adjustedX = Math.max(10, adjustedX);
+      adjustedY = Math.max(10, adjustedY);
 
       menuRef.current.style.left = `${adjustedX}px`;
       menuRef.current.style.top = `${adjustedY}px`;
     }
   }, [x, y]);
 
-  return (
+  if (typeof document === 'undefined') {
+    return null;
+  }
+
+  return createPortal(
     <AnimatePresence>
       <motion.div
         ref={menuRef}
@@ -76,8 +86,8 @@ export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) 
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: -10 }}
         transition={{ duration: 0.15 }}
-        className="fixed z-50 bg-[#0f0f15] border border-white/[0.1] rounded-lg shadow-2xl py-1.5 min-w-[200px]"
-        style={{ left: x, top: y }}
+        className="fixed z-50 theme-modal-surface rounded-lg shadow-2xl py-1.5 min-w-[200px]"
+        style={{ left: x + offsetX, top: y + offsetY }}
         onClick={(e) => {
           e.stopPropagation();
         }}
@@ -90,7 +100,8 @@ export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) 
                 initial={{ scaleX: 0 }}
                 animate={{ scaleX: 1 }}
                 transition={{ delay: index * 0.05 }}
-                className="h-px bg-white/[0.06] my-1"
+                className="h-px my-1"
+                style={{ backgroundColor: 'var(--panel-border)' }}
               />
             );
           }
@@ -112,12 +123,12 @@ export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) 
               disabled={item.disabled}
               className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm transition-colors ${
                 item.disabled
-                  ? 'text-gray-600 cursor-not-allowed'
-                  : 'text-gray-300 hover:text-white hover:bg-white/[0.05]'
+                  ? 'theme-text-tertiary cursor-not-allowed'
+                  : 'theme-text-secondary hover:text-[color:var(--text-primary)] theme-hover-surface'
               }`}
             >
               {item.icon && (
-                <span className="text-gray-400">
+                <span className="theme-text-tertiary">
                   {item.icon}
                 </span>
               )}
@@ -127,6 +138,5 @@ export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) 
         })}
       </motion.div>
     </AnimatePresence>
-  );
+  , document.body);
 }
-

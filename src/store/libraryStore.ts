@@ -1,8 +1,9 @@
 import { create } from 'zustand';
-import { Track, Album } from '../db/schema';
+import { Album } from '../db/schema';
+import { TrackMetadata } from '../api/tauriCommands';
 
 interface LibraryState {
-  tracks: Track[];
+  tracks: TrackMetadata[];
   albums: Album[];
   searchQuery: string;
   filterArtist: string | null;
@@ -10,14 +11,14 @@ interface LibraryState {
   libraryFolders: string[];
   isScanning: boolean;
   
-  setTracks: (tracks: Track[]) => void;
+  setTracks: (tracks: TrackMetadata[]) => void;
   setAlbums: (albums: Album[]) => void;
   setSearchQuery: (query: string) => void;
   setFilterArtist: (artist: string | null) => void;
   setFilterAlbum: (album: string | null) => void;
   setLibraryFolders: (folders: string[]) => void;
   setIsScanning: (scanning: boolean) => void;
-  addTracks: (tracks: Track[]) => void;
+  addTracks: (tracks: TrackMetadata[]) => void;
   addAlbums: (albums: Album[]) => void;
 }
 
@@ -40,4 +41,3 @@ export const useLibraryStore = create<LibraryState>((set) => ({
   addTracks: (tracks) => set((state) => ({ tracks: [...state.tracks, ...tracks] })),
   addAlbums: (albums) => set((state) => ({ albums: [...state.albums, ...albums] })),
 }));
-

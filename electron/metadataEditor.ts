@@ -22,16 +22,13 @@ export default class MetadataEditor {
 
   async updateTrackMetadata(
     trackId: string,
-    metadata: { title: string; artist: string; album: string; track_number: number | null }
+    metadata: { title: string; artist: string; album: string; album_artist: string; track_number: number | null }
   ): Promise<void> {
     // Get current track from database
     const track = this.db.getTrackById(trackId);
     if (!track) {
       throw new Error('Track not found');
     }
-
-    // Store old album ID for cleanup
-    const oldAlbumId = `${track.artist}_${track.album}`;
 
     // Update file metadata
     const ext = extname(track.file_path).toLowerCase();
@@ -50,57 +47,32 @@ export default class MetadataEditor {
       title: metadata.title,
       artist: metadata.artist,
       album: metadata.album,
+      album_artist: metadata.album_artist,
       track_number: metadata.track_number,
     };
 
     this.db.insertTrack(updatedTrack);
-
-    // Create/update new album
-    const newAlbumId = `${metadata.artist}_${metadata.album}`;
-    const existingAlbum = this.db.getAlbums().find(a => a.id === newAlbumId);
-    if (!existingAlbum) {
-      // Create new album entry
-      this.db.insertAlbum({
-        id: newAlbumId,
-        album: metadata.album,
-        artist: metadata.artist,
-        artwork_hash: track.artwork_hash,
-      });
-    }
-
-    // Clean up old album if it's different and has no tracks
-    if (oldAlbumId !== newAlbumId) {
-      const oldAlbumTracks = this.db.getTracksByAlbum(oldAlbumId);
-      if (oldAlbumTracks.length === 0) {
-        this.db.deleteAlbum(oldAlbumId);
-        console.log(`Cleaned up orphaned album: ${oldAlbumId}`);
-      }
-    }
+    this.db.rebuildAlbumsFromTracks();
   }
 
   async bulkUpdateTrackMetadata(
     trackIds: string[],
-    updates: { artist?: string; album?: string }
+    updates: { artist?: string; album?: string; album_artist?: string; renumber_from?: number | null }
   ): Promise<void> {
-    const oldAlbumIds = new Set<string>();
-    
-    for (const trackId of trackIds) {
+    for (const [index, trackId] of trackIds.entries()) {
       const track = this.db.getTrackById(trackId);
       if (!track) {
         console.warn(`Track ${trackId} not found, skipping`);
         continue;
       }
 
-      // Store old album ID for cleanup
-      const oldAlbumId = `${track.artist}_${track.album}`;
-      oldAlbumIds.add(oldAlbumId);
-
       // Only update fields that are provided
       const updatedMetadata = {
         title: track.title,
         artist: updates.artist !== undefined ? updates.artist : track.artist,
         album: updates.album !== undefined ? updates.album : track.album,
-        track_number: track.track_number,
+        album_artist: updates.album_artist !== undefined ? updates.album_artist : track.album_artist,
+        track_number: updates.renumber_from !== undefined && updates.renumber_from !== null ? updates.renumber_from + index : track.track_number,
       };
 
       // Update file metadata if MP3
@@ -119,35 +91,18 @@ export default class MetadataEditor {
         ...track,
         artist: updatedMetadata.artist,
         album: updatedMetadata.album,
+        album_artist: updatedMetadata.album_artist,
+        track_number: updatedMetadata.track_number,
       };
 
       this.db.insertTrack(updatedTrack);
-
-      // Create/update new album
-      const newAlbumId = `${updatedMetadata.artist}_${updatedMetadata.album}`;
-      const existingAlbum = this.db.getAlbums().find(a => a.id === newAlbumId);
-      if (!existingAlbum) {
-        this.db.insertAlbum({
-          id: newAlbumId,
-          album: updatedMetadata.album,
-          artist: updatedMetadata.artist,
-          artwork_hash: track.artwork_hash,
-        });
-      }
     }
-
-    // Clean up old albums that no longer have tracks
-    for (const oldAlbumId of oldAlbumIds) {
-      const tracks = this.db.getTracksByAlbum(oldAlbumId);
-      if (tracks.length === 0) {
-        this.db.deleteAlbum(oldAlbumId);
-      }
-    }
+    this.db.rebuildAlbumsFromTracks();
   }
 
   private async updateMP3Metadata(
     filePath: string,
-    metadata: { title: string; artist: string; album: string; track_number: number | null }
+    metadata: { title: string; artist: string; album: string; album_artist: string; track_number: number | null }
   ): Promise<void> {
     try {
       // Read existing tags
@@ -159,6 +114,8 @@ export default class MetadataEditor {
         title: metadata.title,
         artist: metadata.artist,
         album: metadata.album,
+        performerInfo: metadata.album_artist,
+        band: metadata.album_artist,
       };
 
       // Add track number if provided
@@ -177,4 +134,3 @@ export default class MetadataEditor {
     }
   }
 }
-

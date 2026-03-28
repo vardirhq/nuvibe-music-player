@@ -2,18 +2,33 @@ import { useEffect, useRef, useState } from 'react';
 import { audioPlayer } from '../services/audioPlayer';
 import { visualizerService } from '../services/visualizerService';
 import { usePlayerStore } from '../store/playerStore';
+import { useAppSettingsStore } from '../store/appSettingsStore';
 
 interface WaveformVisualizerProps {
   height?: number;
-  onSeek?: (time: number) => void;
 }
 
-export default function WaveformVisualizer({ height = 120, onSeek }: WaveformVisualizerProps) {
+export default function WaveformVisualizer({ height }: WaveformVisualizerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const animationFrameRef = useRef<number | null>(null);
-  const { playbackState, currentTime, currentTrack } = usePlayerStore();
+  const drawFrameRef = useRef<(() => void) | null>(null);
+  const playbackState = usePlayerStore((state) => state.playbackState);
+  const currentTime = usePlayerStore((state) => state.currentTime);
+  const currentTrack = usePlayerStore((state) => state.currentTrack);
+  const performanceMode = useAppSettingsStore((state) => state.settings?.advanced.performance_mode ?? 'auto');
   const [isHovering, setIsHovering] = useState(false);
   const [hoverPosition, setHoverPosition] = useState<number | null>(null);
+  const playbackStateRef = useRef(playbackState);
+  const currentTimeRef = useRef(currentTime);
+  const currentTrackRef = useRef(currentTrack);
+  const isHoveringRef = useRef(isHovering);
+  const hoverPositionRef = useRef(hoverPosition);
+
+  playbackStateRef.current = playbackState;
+  currentTimeRef.current = currentTime;
+  currentTrackRef.current = currentTrack;
+  isHoveringRef.current = isHovering;
+  hoverPositionRef.current = hoverPosition;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -25,7 +40,7 @@ export default function WaveformVisualizer({ height = 120, onSeek }: WaveformVis
     // Set canvas size
     const updateCanvasSize = () => {
       canvas.width = canvas.offsetWidth || window.innerWidth;
-      canvas.height = height;
+      canvas.height = height ?? (canvas.offsetHeight || 120);
     };
     updateCanvasSize();
 
@@ -77,7 +92,8 @@ export default function WaveformVisualizer({ height = 120, onSeek }: WaveformVis
         return;
       }
 
-      const bufferLength = analyser.frequencyBinCount;
+      const stride = performanceMode === 'efficiency' ? 4 : performanceMode === 'quality' ? 1 : 2;
+      const bufferLength = Math.floor(analyser.frequencyBinCount / stride);
       const centerY = canvas.height / 2;
       const sliceWidth = canvas.width / bufferLength;
 
@@ -86,7 +102,7 @@ export default function WaveformVisualizer({ height = 120, onSeek }: WaveformVis
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       // Draw waveform
-      if (playbackState === 'playing') {
+      if (playbackStateRef.current === 'playing') {
         // Top waveform
         const gradient1 = ctx.createLinearGradient(0, 0, 0, centerY);
         gradient1.addColorStop(0, '#ec4899');
@@ -97,7 +113,7 @@ export default function WaveformVisualizer({ height = 120, onSeek }: WaveformVis
         ctx.beginPath();
         let x = 0;
         for (let i = 0; i < bufferLength; i++) {
-          const v = dataArray[i] / 255.0;
+          const v = dataArray[i * stride] / 255.0;
           const y = centerY - (v * centerY * 0.7);
 
           if (i === 0) {
@@ -118,7 +134,7 @@ export default function WaveformVisualizer({ height = 120, onSeek }: WaveformVis
         ctx.beginPath();
         x = 0;
         for (let i = 0; i < bufferLength; i++) {
-          const v = dataArray[i] / 255.0;
+          const v = dataArray[i * stride] / 255.0;
           const y = centerY + (v * centerY * 0.7);
 
           if (i === 0) {
@@ -140,10 +156,10 @@ export default function WaveformVisualizer({ height = 120, onSeek }: WaveformVis
       }
 
       // Draw progress indicator
-      if (currentTrack) {
-        const duration = audioPlayer.getDuration() || currentTrack.duration_ms || 0;
+      if (currentTrackRef.current) {
+        const duration = audioPlayer.getDuration() || currentTrackRef.current.duration_ms || 0;
         if (duration > 0) {
-          const progress = currentTime / duration;
+          const progress = currentTimeRef.current / duration;
           const progressX = progress * canvas.width;
 
           // Draw progress line
@@ -163,20 +179,23 @@ export default function WaveformVisualizer({ height = 120, onSeek }: WaveformVis
       }
 
       // Draw hover indicator
-      if (isHovering && hoverPosition !== null) {
+      if (isHoveringRef.current && hoverPositionRef.current !== null) {
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
         ctx.lineWidth = 2;
         ctx.setLineDash([5, 5]);
         ctx.beginPath();
-        ctx.moveTo(hoverPosition, 0);
-        ctx.lineTo(hoverPosition, canvas.height);
+        ctx.moveTo(hoverPositionRef.current, 0);
+        ctx.lineTo(hoverPositionRef.current, canvas.height);
         ctx.stroke();
         ctx.setLineDash([]);
       }
 
-      animationFrameRef.current = requestAnimationFrame(draw);
+      if (playbackStateRef.current === 'playing') {
+        animationFrameRef.current = requestAnimationFrame(draw);
+      }
     };
 
+    drawFrameRef.current = draw;
     draw();
 
     return () => {
@@ -185,7 +204,28 @@ export default function WaveformVisualizer({ height = 120, onSeek }: WaveformVis
         animationFrameRef.current = null;
       }
     };
-  }, [height, playbackState, currentTime, currentTrack, isHovering, hoverPosition]);
+  }, [height, performanceMode]);
+
+  useEffect(() => {
+    if (playbackState === 'playing') {
+      if (animationFrameRef.current === null && drawFrameRef.current) {
+        animationFrameRef.current = requestAnimationFrame(drawFrameRef.current);
+      }
+      return;
+    }
+
+    if (animationFrameRef.current) {
+      cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = null;
+    }
+    drawFrameRef.current?.();
+  }, [playbackState]);
+
+  useEffect(() => {
+    if (playbackState !== 'playing') {
+      drawFrameRef.current?.();
+    }
+  }, [currentTime, currentTrack, isHovering, hoverPosition, playbackState]);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -202,7 +242,7 @@ export default function WaveformVisualizer({ height = 120, onSeek }: WaveformVis
   };
 
   const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!onSeek || !currentTrack) return;
+    if (!currentTrack) return;
 
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -214,15 +254,17 @@ export default function WaveformVisualizer({ height = 120, onSeek }: WaveformVis
     const duration = audioPlayer.getDuration() || currentTrack.duration_ms || 0;
     if (duration > 0) {
       const seekTime = progress * duration;
-      onSeek(seekTime);
+      usePlayerStore.getState().setCurrentTime(seekTime);
+      audioPlayer.seek(seekTime);
+      drawFrameRef.current?.();
     }
   };
 
   return (
     <canvas
       ref={canvasRef}
-      className="w-full cursor-pointer"
-      style={{ height: `${height}px` }}
+      className="h-full w-full cursor-pointer"
+      style={height ? { height: `${height}px` } : undefined}
       onMouseEnter={() => setIsHovering(true)}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
@@ -230,4 +272,3 @@ export default function WaveformVisualizer({ height = 120, onSeek }: WaveformVis
     />
   );
 }
-

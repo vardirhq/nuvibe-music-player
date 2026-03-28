@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
+import { createPortal } from 'react-dom';
 
 interface ModalProps {
   isOpen: boolean;
@@ -8,9 +9,19 @@ interface ModalProps {
   title?: string;
   children: React.ReactNode;
   showCloseButton?: boolean;
+  panelClassName?: string;
+  contentClassName?: string;
 }
 
-export default function Modal({ isOpen, onClose, title, children, showCloseButton = true }: ModalProps) {
+export default function Modal({
+  isOpen,
+  onClose,
+  title,
+  children,
+  showCloseButton = true,
+  panelClassName = '',
+  contentClassName = '',
+}: ModalProps) {
   useEffect(() => {
     if (isOpen) {
       const handleEscape = (e: KeyboardEvent) => {
@@ -28,7 +39,11 @@ export default function Modal({ isOpen, onClose, title, children, showCloseButto
     }
   }, [isOpen, onClose]);
 
-  return (
+  if (typeof document === 'undefined') {
+    return null;
+  }
+
+  return createPortal(
     <AnimatePresence>
       {isOpen && (
         <motion.div
@@ -36,7 +51,7 @@ export default function Modal({ isOpen, onClose, title, children, showCloseButto
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center theme-scrim backdrop-blur-sm"
           onClick={onClose}
         >
           <motion.div
@@ -44,31 +59,30 @@ export default function Modal({ isOpen, onClose, title, children, showCloseButto
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.9, opacity: 0, y: 20 }}
             transition={{ type: "spring", damping: 25, stiffness: 300 }}
-            className="bg-[#0f0f15] border border-white/[0.1] rounded-xl shadow-2xl max-w-md w-full mx-4 max-h-[90vh] overflow-auto"
+            className={`theme-modal-surface rounded-xl shadow-2xl max-w-md w-full mx-4 max-h-[90vh] overflow-auto ${panelClassName}`}
             onClick={(e) => e.stopPropagation()}
           >
         {(title || showCloseButton) && (
-          <div className="flex items-center justify-between p-6 border-b border-white/[0.06]">
+          <div className="flex items-center justify-between p-6 theme-divider border-b">
             {title && (
-              <h2 className="text-xl font-semibold text-white">{title}</h2>
+              <h2 className="text-xl font-semibold theme-text-primary">{title}</h2>
             )}
             {showCloseButton && (
               <button
                 onClick={onClose}
-                className="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/[0.05] transition-all duration-200"
+                className="p-2 rounded-lg theme-text-secondary hover:text-[color:var(--text-primary)] theme-hover-surface transition-all duration-200"
               >
                 <X size={20} />
               </button>
             )}
           </div>
         )}
-        <div className="p-6">
+        <div className={`p-6 ${contentClassName}`}>
           {children}
           </div>
         </motion.div>
       </motion.div>
       )}
     </AnimatePresence>
-  );
+  , document.body);
 }
-

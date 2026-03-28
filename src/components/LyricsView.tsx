@@ -1,8 +1,8 @@
 import { useEffect, useState, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { usePlayerStore } from '../store/playerStore';
-import { getTrackFilePath } from '../api/tauriCommands';
 import { electronAPI } from '../api/electronAPI';
+import { useAppSettingsStore } from '../store/appSettingsStore';
 
 interface LyricLine {
   time: number; // in milliseconds
@@ -11,6 +11,7 @@ interface LyricLine {
 
 export default function LyricsView() {
   const { currentTrack, currentTime } = usePlayerStore();
+  const settings = useAppSettingsStore((state) => state.settings);
   const [lyrics, setLyrics] = useState<LyricLine[]>([]);
   const [currentLineIndex, setCurrentLineIndex] = useState<number>(-1);
   const [isLoading, setIsLoading] = useState(false);
@@ -24,7 +25,7 @@ export default function LyricsView() {
       setLyrics([]);
       setCurrentLineIndex(-1);
     }
-  }, [currentTrack]);
+  }, [currentTrack, settings?.advanced.lyrics_enabled]);
 
   useEffect(() => {
     if (lyrics.length === 0) return;
@@ -63,6 +64,10 @@ export default function LyricsView() {
 
   async function loadLyrics() {
     if (!currentTrack) return;
+    if (!settings?.advanced.lyrics_enabled) {
+      setLyrics([]);
+      return;
+    }
 
     setIsLoading(true);
     try {
@@ -114,7 +119,7 @@ export default function LyricsView() {
   if (!currentTrack) {
     return (
       <div className="flex items-center justify-center h-full">
-        <p className="text-gray-500">No track playing</p>
+        <p className="theme-text-tertiary">No track playing</p>
       </div>
     );
   }
@@ -132,12 +137,25 @@ export default function LyricsView() {
     );
   }
 
+  if (!settings?.advanced.lyrics_enabled) {
+    return (
+      <div className="flex items-center justify-center h-full">
+        <div className="text-center">
+          <p className="mb-2 theme-text-secondary">Lyrics are disabled</p>
+          <p className="text-xs theme-text-tertiary">
+            Re-enable lyrics fetching in Settings to load them here
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   if (lyrics.length === 0) {
     return (
       <div className="flex items-center justify-center h-full">
         <div className="text-center">
-          <p className="text-gray-500 mb-2">No lyrics available</p>
-          <p className="text-xs text-gray-600">
+          <p className="mb-2 theme-text-secondary">No lyrics available</p>
+          <p className="text-xs theme-text-tertiary">
             Lyrics will appear here if available
           </p>
         </div>
@@ -169,10 +187,10 @@ export default function LyricsView() {
               transition={{ duration: 0.3 }}
               className={`text-center transition-all duration-300 ${
                 isActive
-                  ? 'text-white text-2xl font-semibold'
+                  ? 'theme-text-primary text-2xl font-semibold'
                   : isPast
-                  ? 'text-gray-500 text-lg'
-                  : 'text-gray-400 text-lg'
+                  ? 'theme-text-tertiary text-lg'
+                  : 'theme-text-secondary text-lg'
               }`}
             >
               {line.text}
@@ -183,4 +201,3 @@ export default function LyricsView() {
     </div>
   );
 }
-

@@ -1,19 +1,20 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { usePlayerStore } from '../store/playerStore';
-import { getTrackFilePath, updateTrackMetadata } from '../api/tauriCommands';
-import { TrackMetadata } from '../api/tauriCommands';
+import { getTrackFilePath, TrackMetadata, TrackMetadataUpdate, updateTrackMetadata } from '../api/tauriCommands';
 import { audioPlayer } from '../services/audioPlayer';
-import { Play, Trash2, FolderOpen, Edit, Music2 } from 'lucide-react';
+import { Play, Trash2, FolderOpen, Edit, Music2, ListPlus } from 'lucide-react';
 import ContextMenu, { ContextMenuItem } from './ContextMenu';
 import { electronAPI } from '../api/electronAPI';
 import EditMetadataModal from './EditMetadataModal';
 import { useThemeColors } from '../hooks/useThemeColors';
+import AddToPlaylistModal from './AddToPlaylistModal';
 
 export default function QueueView() {
   const { queue, queueIndex, setCurrentTrack, setQueueIndex, setQueue, currentTrack, playbackState, setPlaybackSource } = usePlayerStore();
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; track: TrackMetadata; index: number } | null>(null);
   const [editModalTrack, setEditModalTrack] = useState<TrackMetadata | null>(null);
+  const [playlistTrackIds, setPlaylistTrackIds] = useState<string[] | null>(null);
   const themeColors = useThemeColors();
 
   const handlePlayTrack = async (trackId: string, index: number) => {
@@ -67,7 +68,12 @@ export default function QueueView() {
     setContextMenu(null);
   };
 
-  const handleSaveMetadata = async (trackId: string, metadata: { title: string; artist: string; album: string; track_number: number | null }) => {
+  const handleAddToPlaylist = (track: TrackMetadata) => {
+    setPlaylistTrackIds([track.id]);
+    setContextMenu(null);
+  };
+
+  const handleSaveMetadata = async (trackId: string, metadata: TrackMetadataUpdate) => {
     await updateTrackMetadata(trackId, metadata);
     // Update the track in the queue
     const updatedQueue = queue.map(t => 
@@ -95,6 +101,11 @@ export default function QueueView() {
       onClick: () => handleEditMetadata(track),
     },
     {
+      label: 'Add to Playlist',
+      icon: <ListPlus size={16} />,
+      onClick: () => handleAddToPlaylist(track),
+    },
+    {
       label: 'Remove from Queue',
       icon: <Trash2 size={16} />,
       onClick: () => handleRemoveFromQueue(index),
@@ -108,13 +119,13 @@ export default function QueueView() {
 
   return (
     <div className="h-full flex flex-col">
-      <div className="p-8 border-b border-white/[0.06] bg-gradient-to-b from-[#0a0a0f] to-transparent">
+      <div className="p-8 theme-page-header">
         <motion.div
           initial={{ y: -20, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
         >
           <h2 className="text-4xl font-bold mb-2 tracking-tight">Queue</h2>
-          <p className="text-sm text-gray-500">{queue.length} {queue.length === 1 ? 'track' : 'tracks'}</p>
+          <p className="text-sm theme-text-tertiary">{queue.length} {queue.length === 1 ? 'track' : 'tracks'}</p>
         </motion.div>
       </div>
       
@@ -122,10 +133,10 @@ export default function QueueView() {
         {queue.length === 0 ? (
           <div className="flex items-center justify-center h-full p-8">
             <div className="text-center">
-              <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-white/[0.03] border border-white/[0.06] flex items-center justify-center">
-                <Play size={32} className="text-gray-500" />
+              <div className="w-20 h-20 mx-auto mb-4 rounded-full theme-panel flex items-center justify-center">
+                <Play size={32} className="theme-text-tertiary" />
               </div>
-              <p className="text-gray-500">
+              <p className="theme-text-tertiary">
                 Queue is empty. Add tracks from the library to start playing.
               </p>
             </div>
@@ -149,7 +160,7 @@ export default function QueueView() {
                     className={`group rounded-lg p-4 transition-all duration-200 cursor-pointer border ${
                       isPlaying || isPaused || isCurrent
                         ? ''
-                        : 'border-white/[0.06] hover:bg-white/[0.03] hover:border-white/[0.1]'
+                        : 'theme-divider theme-hover-surface'
                     }`}
                     style={(isPlaying || isPaused) ? {
                       backgroundColor: themeColors.accentRgba(0.15),
@@ -166,7 +177,7 @@ export default function QueueView() {
                       className={`w-10 h-10 rounded-lg flex items-center justify-center font-semibold text-sm ${
                         isPlaying || isPaused || isCurrent
                           ? 'text-white'
-                          : 'bg-white/[0.05] text-gray-400'
+                          : 'theme-panel theme-text-secondary'
                       }`}
                       style={(isPlaying || isPaused || isCurrent) ? {
                         backgroundColor: themeColors.accent
@@ -193,18 +204,18 @@ export default function QueueView() {
                         )}
                       </div>
                       <div 
-                        className="text-sm truncate text-gray-400"
+                        className="text-sm truncate theme-text-secondary"
                         style={isPlaying || isPaused ? { color: themeColors.accentRgba(0.8) } : {}}
                       >
                         {track.artist} • {track.album}
                       </div>
                     </div>
-                    <div className="text-sm text-gray-500 font-mono">
+                    <div className="text-sm theme-text-tertiary font-mono">
                       {formatDuration(track.duration_ms)}
                     </div>
                     <button
                       onClick={() => handlePlayTrack(track.id, index)}
-                      className="opacity-0 group-hover:opacity-100 p-2 rounded-lg hover:bg-white/[0.08] active:scale-95 transition-all"
+                      className="opacity-0 group-hover:opacity-100 p-2 rounded-lg theme-hover-surface active:scale-95 transition-all"
                     >
                       <Play size={16} fill="currentColor" />
                     </button>
@@ -234,6 +245,12 @@ export default function QueueView() {
         track={editModalTrack}
         onSave={handleSaveMetadata}
       />
+
+      <AddToPlaylistModal
+        isOpen={playlistTrackIds !== null}
+        onClose={() => setPlaylistTrackIds(null)}
+        trackIds={playlistTrackIds ?? []}
+      />
     </div>
   );
 }
@@ -244,4 +261,3 @@ function formatDuration(ms: number): string {
   const seconds = totalSeconds % 60;
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
-

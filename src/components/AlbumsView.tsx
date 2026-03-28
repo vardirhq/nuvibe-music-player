@@ -1,29 +1,38 @@
 import { useState, useEffect, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { getAlbums, getTracksByAlbum, getTrackFilePath, getArtwork, updateTrackMetadata } from '../api/tauriCommands';
-import { TrackMetadata } from '../api/tauriCommands';
+import { motion } from 'framer-motion';
+import {
+  AlbumCollectionState,
+  AlbumMetadata,
+  getAlbumCollectionState,
+  getAlbums,
+  getArtwork,
+  getTrackFilePath,
+  getTracksByAlbum,
+  saveAlbumCollectionState,
+  TrackMetadata,
+  TrackMetadataUpdate,
+  updateTrackMetadata,
+} from '../api/tauriCommands';
 import { usePlayerStore } from '../store/playerStore';
 import { audioPlayer } from '../services/audioPlayer';
-import { Play, Search, Music2, ChevronLeft, Edit, FolderOpen, Disc3 } from 'lucide-react';
+import { Play, Search, Music2, ChevronLeft, Edit, FolderOpen, Disc3, ListPlus, Library, Clock3, Heart, Edit3 } from 'lucide-react';
 import ContextMenu, { ContextMenuItem } from './ContextMenu';
 import { electronAPI } from '../api/electronAPI';
 import EditMetadataModal from './EditMetadataModal';
 import { useThemeColors } from '../hooks/useThemeColors';
-
-interface AlbumMetadata {
-  id: string;
-  album: string;
-  artist: string;
-  artwork_hash: string | null;
-}
+import AddToPlaylistModal from './AddToPlaylistModal';
 
 export default function AlbumsView() {
   const [albums, setAlbums] = useState<AlbumMetadata[]>([]);
   const [selectedAlbum, setSelectedAlbum] = useState<AlbumMetadata | null>(null);
   const [albumTracks, setAlbumTracks] = useState<TrackMetadata[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [albumCollectionState, setAlbumCollectionState] = useState<AlbumCollectionState | null>(null);
+  const [albumNoteDraft, setAlbumNoteDraft] = useState('');
+  const [isSavingAlbumState, setIsSavingAlbumState] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; track: TrackMetadata } | null>(null);
   const [editModalTrack, setEditModalTrack] = useState<TrackMetadata | null>(null);
+  const [playlistTrackIds, setPlaylistTrackIds] = useState<string[] | null>(null);
   const { currentTrack, playbackState, setCurrentTrack, setPlaybackSource, addToQueue } = usePlayerStore();
   const themeColors = useThemeColors();
 
@@ -34,6 +43,7 @@ export default function AlbumsView() {
   useEffect(() => {
     if (selectedAlbum) {
       loadAlbumTracks(selectedAlbum.id);
+      void loadAlbumCollectionState(selectedAlbum.id);
     }
   }, [selectedAlbum]);
 
@@ -55,16 +65,32 @@ export default function AlbumsView() {
     }
   }
 
+  async function loadAlbumCollectionState(albumId: string) {
+    try {
+      const state = await getAlbumCollectionState(albumId);
+      setAlbumCollectionState(state);
+      setAlbumNoteDraft(state.note);
+    } catch (error) {
+      console.error('Failed to load album collection state:', error);
+    }
+  }
+
   const filteredAlbums = useMemo(() => {
     return albums.filter((album) => {
       if (!searchQuery) return true;
       const query = searchQuery.toLowerCase();
       return (
         album.album.toLowerCase().includes(query) ||
+        album.album_artist.toLowerCase().includes(query) ||
         album.artist.toLowerCase().includes(query)
       );
     });
   }, [albums, searchQuery]);
+
+  const albumDuration = useMemo(
+    () => albumTracks.reduce((total, track) => total + track.duration_ms, 0),
+    [albumTracks]
+  );
 
   const handlePlayTrack = async (track: TrackMetadata) => {
     try {
@@ -130,11 +156,32 @@ export default function AlbumsView() {
     setContextMenu(null);
   };
 
-  const handleSaveMetadata = async (trackId: string, metadata: { title: string; artist: string; album: string; track_number: number | null }) => {
+  const handleAddToPlaylist = (track: TrackMetadata) => {
+    setPlaylistTrackIds([track.id]);
+    setContextMenu(null);
+  };
+
+  const handleSaveMetadata = async (trackId: string, metadata: TrackMetadataUpdate) => {
     await updateTrackMetadata(trackId, metadata);
     // Reload album tracks to reflect changes
     if (selectedAlbum) {
       await loadAlbumTracks(selectedAlbum.id);
+    }
+  };
+
+  const handleSaveAlbumState = async (nextFavorite: boolean = albumCollectionState?.is_favorite ?? false) => {
+    if (!selectedAlbum) {
+      return;
+    }
+
+    setIsSavingAlbumState(true);
+    try {
+      await saveAlbumCollectionState(selectedAlbum.id, albumNoteDraft, nextFavorite);
+      await loadAlbumCollectionState(selectedAlbum.id);
+    } catch (error) {
+      console.error('Failed to save album collection state:', error);
+    } finally {
+      setIsSavingAlbumState(false);
     }
   };
 
@@ -160,6 +207,11 @@ export default function AlbumsView() {
       onClick: () => handleEditMetadata(track),
     },
     {
+      label: 'Add to Playlist',
+      icon: <ListPlus size={16} />,
+      onClick: () => handleAddToPlaylist(track),
+    },
+    {
       label: 'Show in Folder',
       icon: <FolderOpen size={16} />,
       onClick: () => handleShowInFolder(track),
@@ -171,31 +223,143 @@ export default function AlbumsView() {
     return (
       <div className="h-full flex flex-col">
         {/* Header */}
-        <div className="p-8 border-b border-white/[0.06] bg-gradient-to-b from-[#0a0a0f] to-transparent">
-          <div className="flex items-center gap-4 mb-8">
+        <div className="p-8 theme-page-header">
+          <div className="flex items-start gap-6 mb-8">
             <motion.button
               onClick={() => setSelectedAlbum(null)}
               whileHover={{ scale: 1.1, x: -2 }}
               whileTap={{ scale: 0.95 }}
-              className="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/[0.04] transition-colors"
+              className="mt-1 p-2 rounded-lg theme-text-secondary hover:text-[color:var(--text-primary)] theme-hover-surface transition-colors"
             >
               <ChevronLeft size={20} />
             </motion.button>
+            <AlbumHeroArtwork album={selectedAlbum} />
             <div className="flex-1">
-              <h1 className="text-3xl font-semibold mb-1 tracking-tight">{selectedAlbum.album}</h1>
-              <p className="text-sm text-gray-500">{selectedAlbum.artist}</p>
+              <div className="inline-flex items-center gap-2 rounded-full theme-pill px-3 py-1 text-[11px] uppercase tracking-[0.24em] theme-text-tertiary">
+                <Library size={12} />
+                Album Focus
+              </div>
+              <h1 className="text-4xl font-semibold mt-4 mb-2 tracking-tight">{selectedAlbum.album}</h1>
+              <p className="text-lg theme-text-secondary mb-5">{selectedAlbum.album_artist}</p>
+              <div className="flex flex-wrap gap-3 text-sm theme-text-secondary">
+                <div className="rounded-full theme-pill px-4 py-2">
+                  {albumTracks.length} {albumTracks.length === 1 ? 'track' : 'tracks'}
+                </div>
+                <div className="rounded-full theme-pill px-4 py-2 flex items-center gap-2">
+                  <Clock3 size={14} />
+                  {formatLongDuration(albumDuration)}
+                </div>
+                {albumCollectionState ? (
+                  <div className="rounded-full theme-pill px-4 py-2">
+                    {albumCollectionState.play_count} {albumCollectionState.play_count === 1 ? 'listen' : 'listens'}
+                  </div>
+                ) : null}
+              </div>
             </div>
-            {albumTracks.length > 0 && (
+            <div className="flex gap-3">
+              {albumTracks.length > 0 && (
+                <motion.button
+                  onClick={handlePlayAlbum}
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
+                  className="px-5 py-2.5 text-white rounded-lg transition-all text-sm font-medium flex items-center gap-2 shadow-lg"
+                  style={{
+                    backgroundColor: themeColors.accent,
+                    boxShadow: `0 10px 24px ${themeColors.accentRgba(0.24)}`,
+                  }}
+                >
+                  <Play size={16} fill="currentColor" />
+                  Play Album
+                </motion.button>
+              )}
+              {albumTracks.length > 0 && (
+                <motion.button
+                  onClick={() => setPlaylistTrackIds(albumTracks.map((track) => track.id))}
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
+                  className="px-5 py-2.5 rounded-lg text-sm font-medium flex items-center gap-2 theme-panel theme-text-primary transition-all theme-hover-surface"
+                >
+                  <ListPlus size={16} />
+                  Add Album to Playlist
+                </motion.button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-[0.9fr_1.1fr]">
+            <div className="rounded-3xl theme-panel p-5 backdrop-blur-sm">
+              <div className="mb-4 flex items-center gap-2 text-xs uppercase tracking-[0.18em] theme-text-tertiary">
+                <Heart size={12} />
+                Collector State
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <AlbumStatCard
+                  label="Plays"
+                  value={(albumCollectionState?.play_count ?? 0).toString()}
+                />
+                <AlbumStatCard
+                  label="Last Visit"
+                  value={albumCollectionState?.last_played_at ? formatAlbumDate(albumCollectionState.last_played_at) : 'First spin'}
+                />
+                <AlbumStatCard
+                  label="Tracks"
+                  value={(albumCollectionState?.track_count ?? albumTracks.length).toString()}
+                />
+                <AlbumStatCard
+                  label="Runtime"
+                  value={formatLongDuration(albumCollectionState?.total_duration_ms ?? albumDuration)}
+                />
+              </div>
               <motion.button
-                onClick={handlePlayAlbum}
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                className="px-5 py-2.5 bg-[#6366f1] text-white rounded-lg hover:bg-[#5856eb] transition-all text-sm font-medium flex items-center gap-2 shadow-lg shadow-[#6366f1]/20"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                onClick={() => void handleSaveAlbumState(!(albumCollectionState?.is_favorite ?? false))}
+                className="mt-4 inline-flex items-center gap-2 rounded-2xl border px-4 py-2.5 text-sm font-medium transition-all"
+                style={albumCollectionState?.is_favorite ? {
+                  borderColor: themeColors.accentRgba(0.28),
+                  backgroundColor: themeColors.accentRgba(0.14),
+                  color: themeColors.accent,
+                } : {
+                  borderColor: 'var(--panel-border)',
+                  backgroundColor: 'var(--panel-muted)',
+                  color: 'var(--text-primary)',
+                }}
               >
-                <Play size={16} fill="currentColor" />
-                Play Album
+                <Heart size={16} fill={albumCollectionState?.is_favorite ? 'currentColor' : 'none'} />
+                {albumCollectionState?.is_favorite ? 'On Essentials Shelf' : 'Mark as Essential'}
               </motion.button>
-            )}
+            </div>
+
+            <div className="rounded-3xl theme-panel-overlay p-5 backdrop-blur-sm">
+              <div className="mb-4 flex items-center gap-2 text-xs uppercase tracking-[0.18em] theme-text-tertiary">
+                <Edit3 size={12} />
+                Personal Note
+              </div>
+              <textarea
+                value={albumNoteDraft}
+                onChange={(e) => setAlbumNoteDraft(e.target.value)}
+                placeholder="Why this album matters, where you found it, what mood it belongs to..."
+                className="min-h-[132px] w-full resize-none rounded-2xl px-4 py-3 text-sm leading-6 theme-textarea focus:outline-none"
+              />
+              <div className="mt-4 flex items-center justify-between gap-4">
+                <p className="text-xs theme-text-tertiary">
+                  This note stays local to your collection.
+                </p>
+                <motion.button
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                  onClick={() => void handleSaveAlbumState()}
+                  disabled={isSavingAlbumState}
+                  className="rounded-2xl px-4 py-2.5 text-sm font-medium text-white transition-all disabled:opacity-60"
+                  style={{
+                    backgroundColor: themeColors.accent,
+                    boxShadow: `0 10px 24px ${themeColors.accentRgba(0.24)}`,
+                  }}
+                >
+                  {isSavingAlbumState ? 'Saving...' : 'Save Note'}
+                </motion.button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -204,14 +368,14 @@ export default function AlbumsView() {
           {albumTracks.length === 0 ? (
             <div className="flex items-center justify-center h-full p-8">
               <div className="text-center">
-                <p className="text-gray-500">No tracks found in this album.</p>
+                <p className="theme-text-tertiary">No tracks found in this album.</p>
               </div>
             </div>
           ) : (
             <div className="p-8">
               <table className="w-full border-separate border-spacing-0">
               <thead>
-                <tr className="border-b border-white/[0.06] text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                <tr className="border-b theme-divider text-left text-xs font-semibold theme-text-tertiary uppercase tracking-wider">
                   <th className="pb-4 pl-4 font-semibold w-12">#</th>
                   <th className="pb-4 px-4 font-semibold">Title</th>
                   <th className="pb-4 px-4 font-semibold text-right">Duration</th>
@@ -232,31 +396,36 @@ export default function AlbumsView() {
                         whileHover={{ x: 4 }}
                         className={`transition-colors group cursor-pointer select-none rounded-lg my-1 ${
                           isPlaying || isPaused
-                            ? 'bg-[#6366f1]/10 border border-[#6366f1]/20 hover:bg-[#6366f1]/15'
-                            : 'border border-transparent hover:bg-white/[0.03] hover:border-white/[0.06]'
+                            ? ''
+                            : 'border border-transparent theme-hover-surface'
                         }`}
+                        style={isPlaying || isPaused ? {
+                          backgroundColor: themeColors.accentRgba(0.1),
+                          borderColor: themeColors.accentRgba(0.2),
+                        } : undefined}
                         onDoubleClick={() => handlePlayTrack(track)}
                         onContextMenu={(e) => handleContextMenu(e, track)}
                       >
-                        <td className="py-4 pl-4 text-gray-500 text-sm font-mono select-none first:rounded-l-lg">
+                        <td className="py-4 pl-4 theme-text-tertiary text-sm font-mono select-none first:rounded-l-lg">
                           {track.track_number || index + 1}
                         </td>
-                        <td className="py-4 px-4 font-medium text-[15px] select-none">
+                        <td className="py-4 px-4 font-medium text-[15px] select-none theme-text-primary">
                           <div className="flex items-center gap-3">
                             {(isPlaying || isPaused) && (
                               <Music2 
                                 size={16} 
-                                className={`text-[#6366f1] ${isPlaying ? 'animate-pulse' : ''}`} 
+                                className={isPlaying ? 'animate-pulse' : ''} 
+                                style={{ color: themeColors.accent }}
                               />
                             )}
-                            <span className={isPlaying || isPaused ? 'text-[#6366f1]' : ''}>{track.title}</span>
+                            <span style={isPlaying || isPaused ? { color: themeColors.accent } : undefined}>{track.title}</span>
                           </div>
                         </td>
-                        <td className="py-4 px-4 text-gray-500 text-right text-sm font-mono select-none">{formatDuration(track.duration_ms)}</td>
+                        <td className="py-4 px-4 theme-text-tertiary text-right text-sm font-mono select-none">{formatDuration(track.duration_ms)}</td>
                         <td className="py-4 pr-4 last:rounded-r-lg">
                           <button
                             onClick={() => handlePlayTrack(track)}
-                            className="opacity-0 group-hover:opacity-100 p-2 rounded-lg hover:bg-white/[0.08] active:scale-95 transition-all"
+                            className="opacity-0 group-hover:opacity-100 p-2 rounded-lg theme-hover-surface active:scale-95 transition-all"
                           >
                             <Play size={16} fill="currentColor" />
                           </button>
@@ -287,6 +456,12 @@ export default function AlbumsView() {
           track={editModalTrack}
           onSave={handleSaveMetadata}
         />
+
+        <AddToPlaylistModal
+          isOpen={playlistTrackIds !== null}
+          onClose={() => setPlaylistTrackIds(null)}
+          trackIds={playlistTrackIds ?? []}
+        />
       </div>
     );
   }
@@ -294,7 +469,7 @@ export default function AlbumsView() {
   // Show album grid
   return (
     <div className="h-full flex flex-col">
-      <div className="p-8 border-b border-white/[0.06] bg-gradient-to-b from-[#0a0a0f] to-transparent">
+      <div className="p-8 theme-page-header">
         <motion.div
           initial={{ y: -20, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
@@ -302,7 +477,12 @@ export default function AlbumsView() {
         >
           <div>
             <h2 className="text-4xl font-bold mb-2 tracking-tight">Albums</h2>
-            <p className="text-sm text-gray-500">{filteredAlbums.length} {filteredAlbums.length === 1 ? 'album' : 'albums'}</p>
+            <p className="text-sm theme-text-tertiary max-w-2xl">
+              Browse your collection as complete records, not just loose files. Artwork-first, artist-led, and built for longer listening sessions.
+            </p>
+            <div className="mt-4 inline-flex rounded-full theme-pill px-3 py-1 text-xs theme-text-secondary">
+              {filteredAlbums.length} {filteredAlbums.length === 1 ? 'album' : 'albums'}
+            </div>
           </div>
         </motion.div>
         
@@ -313,13 +493,15 @@ export default function AlbumsView() {
           transition={{ delay: 0.1 }}
           className="relative"
         >
-          <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-500" size={19} />
+          <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4">
+            <Search className="theme-text-tertiary" size={19} />
+          </div>
           <input
             type="text"
             placeholder="Search albums..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-12 pr-4 py-3.5 bg-white/[0.05] backdrop-blur-sm border border-white/[0.1] rounded-xl text-white placeholder-gray-500 focus:outline-none focus:bg-white/[0.08] transition-all text-sm"
+            className="w-full pl-12 pr-4 py-3.5 theme-input backdrop-blur-sm rounded-xl focus:outline-none transition-all text-sm"
             style={{
               borderColor: searchQuery ? themeColors.accentRgba(0.3) : undefined
             }}
@@ -330,11 +512,14 @@ export default function AlbumsView() {
       <div className="flex-1 overflow-auto p-8">
         {filteredAlbums.length === 0 ? (
           <div className="flex items-center justify-center h-full">
-            <div className="text-center">
-              <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-white/[0.03] border border-white/[0.06] flex items-center justify-center">
-                <Disc3 size={32} className="text-gray-500" />
+            <div className="max-w-md text-center">
+              <div className="w-24 h-24 mx-auto mb-5 rounded-full theme-panel flex items-center justify-center">
+                <Disc3 size={36} className="theme-text-tertiary" />
               </div>
-              <p className="text-gray-500">
+              <h3 className="text-2xl font-semibold theme-text-primary mb-3">
+                {albums.length === 0 ? 'No albums yet' : 'No matching albums'}
+              </h3>
+              <p className="theme-text-tertiary">
                 {albums.length === 0 ? 'No albums in library. Scan your music folders in Settings.' : 'No albums found.'}
               </p>
             </div>
@@ -364,6 +549,7 @@ interface AlbumCardProps {
 
 function AlbumCard({ album, index, onClick }: AlbumCardProps) {
   const [artwork, setArtwork] = useState<string | null>(null);
+  const themeColors = useThemeColors();
 
   useEffect(() => {
     if (album.artwork_hash) {
@@ -388,9 +574,9 @@ function AlbumCard({ album, index, onClick }: AlbumCardProps) {
       whileHover={{ scale: 1.05, y: -4 }}
       whileTap={{ scale: 0.98 }}
       onClick={onClick}
-      className="group bg-white/[0.02] rounded-xl overflow-hidden hover:bg-white/[0.04] transition-all duration-200 cursor-pointer border border-white/[0.06] hover:border-white/[0.1]"
+      className="group theme-panel rounded-xl overflow-hidden transition-all duration-200 cursor-pointer theme-hover-surface"
     >
-      <div className="aspect-square relative overflow-hidden bg-white/[0.03]">
+      <div className="aspect-square relative overflow-hidden" style={{ backgroundColor: 'var(--panel-elevated)' }}>
         {artwork ? (
           <img
             src={`data:image/jpeg;base64,${artwork}`}
@@ -399,10 +585,13 @@ function AlbumCard({ album, index, onClick }: AlbumCardProps) {
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center">
-            <Disc3 size={48} className="text-gray-600" />
+            <Disc3 size={48} className="theme-text-tertiary" />
           </div>
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+        <div className="absolute inset-0 theme-art-overlay opacity-80 group-hover:opacity-100 transition-opacity" />
+        <div className="absolute left-4 top-4 rounded-full theme-panel-overlay px-3 py-1 text-[11px] uppercase tracking-[0.18em] theme-text-secondary backdrop-blur-sm">
+          Album
+        </div>
         <motion.div
           initial={{ scale: 0 }}
           whileHover={{ scale: 1 }}
@@ -416,8 +605,8 @@ function AlbumCard({ album, index, onClick }: AlbumCardProps) {
         </motion.div>
       </div>
       <div className="p-4">
-        <div className="font-semibold text-base text-white mb-1 truncate">{album.album}</div>
-        <div className="text-sm text-gray-400 truncate">{album.artist}</div>
+        <div className="font-semibold text-base theme-text-primary mb-1 truncate">{album.album}</div>
+        <div className="text-sm theme-text-secondary truncate">{album.album_artist}</div>
       </div>
     </motion.div>
   );
@@ -430,3 +619,67 @@ function formatDuration(ms: number): string {
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
+function formatLongDuration(ms: number): string {
+  const totalMinutes = Math.floor(ms / 60000);
+  if (totalMinutes < 60) {
+    return `${totalMinutes} min`;
+  }
+
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes === 0 ? `${hours} hr` : `${hours} hr ${minutes} min`;
+}
+
+function formatAlbumDate(timestamp: number): string {
+  return new Date(timestamp).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+function AlbumStatCard({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-2xl theme-panel px-4 py-3">
+      <div className="text-xs uppercase tracking-[0.16em] theme-text-tertiary">{label}</div>
+      <div className="mt-2 text-lg font-semibold theme-text-primary">{value}</div>
+    </div>
+  );
+}
+
+function AlbumHeroArtwork({ album }: { album: AlbumMetadata }) {
+  const [artwork, setArtwork] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (album.artwork_hash) {
+      void loadArtwork(album.artwork_hash);
+    } else {
+      setArtwork(null);
+    }
+  }, [album.artwork_hash]);
+
+  async function loadArtwork(hash: string) {
+    try {
+      const data = await getArtwork(hash);
+      setArtwork(data);
+    } catch (error) {
+      console.error('Failed to load artwork:', error);
+    }
+  }
+
+  return (
+    <div className="w-40 h-40 shrink-0 overflow-hidden rounded-3xl theme-panel shadow-2xl">
+      {artwork ? (
+        <img
+          src={`data:image/jpeg;base64,${artwork}`}
+          alt={album.album}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <div className="h-full w-full flex items-center justify-center">
+          <Disc3 size={52} className="theme-text-tertiary" />
+        </div>
+      )}
+    </div>
+  );
+}

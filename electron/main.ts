@@ -6,7 +6,6 @@ import { existsSync } from 'fs';
 import https from 'https';
 import Database from './database.js';
 import Scanner from './scanner.js';
-import PlaybackEngine from './playback.js';
 import MetadataEditor from './metadataEditor.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -15,10 +14,10 @@ const __dirname = dirname(__filename);
 let mainWindow: BrowserWindow | null = null;
 let db: Database;
 let scanner: Scanner;
-let playback: PlaybackEngine;
 let metadataEditor: MetadataEditor;
 
 function createWindow() {
+  const appSettings = db.getAppSettings();
   const preloadPath = join(__dirname, 'preload.js');
   const iconPath = join(__dirname, '../public/icon.png');
   console.log('Preload path:', preloadPath);
@@ -37,6 +36,10 @@ function createWindow() {
       contextIsolation: true,
     },
   });
+
+  if (appSettings.window.start_maximized) {
+    mainWindow.maximize();
+  }
 
   mainWindow.webContents.on('did-finish-load', () => {
     console.log('Page finished loading');
@@ -115,12 +118,12 @@ app.whenReady().then(() => {
   
   db = new Database();
   scanner = new Scanner(db);
-  playback = new PlaybackEngine();
   metadataEditor = new MetadataEditor(db);
 
   // Clean up orphaned albums on app start
   try {
     console.log('[Startup] Cleaning up orphaned albums...');
+    db.rebuildAlbumsFromTracks();
     db.cleanupOrphanedAlbums();
     console.log('[Startup] Album cleanup completed');
   } catch (error) {
@@ -173,42 +176,9 @@ app.on('window-all-closed', () => {
 
 // IPC Handlers
 ipcMain.handle('scan-library', async (_, paths: string[]) => {
-  return await scanner.scanLibrary(paths);
-});
-
-ipcMain.handle('play-track', async (_, trackId: string) => {
-  try {
-    console.log(`[IPC] play-track requested for: ${trackId}`);
-    await playback.playTrack(trackId, db);
-    console.log(`[IPC] play-track succeeded`);
-  } catch (error) {
-    console.error(`[IPC] play-track failed:`, error);
-    throw error;
-  }
-});
-
-ipcMain.handle('pause-playback', () => {
-  playback.pause();
-});
-
-ipcMain.handle('resume-playback', () => {
-  playback.resume();
-});
-
-ipcMain.handle('stop-playback', () => {
-  playback.stop();
-});
-
-ipcMain.handle('seek', (_, ms: number) => {
-  playback.seek(ms);
-});
-
-ipcMain.handle('set-volume', (_, value: number) => {
-  playback.setVolume(value);
-});
-
-ipcMain.handle('get-now-playing', () => {
-  return playback.getStatus();
+  return await scanner.scanLibrary(paths, (progress) => {
+    mainWindow?.webContents.send('scan-progress', progress);
+  });
 });
 
 ipcMain.handle('get-artwork', async (_, hash: string) => {
@@ -234,6 +204,78 @@ ipcMain.handle('get-tracks-by-album', (_, albumId: string) => {
 
 ipcMain.handle('get-playlists', () => {
   return db.getPlaylists();
+});
+
+ipcMain.handle('get-playlist-tracks', (_, playlistId: string) => {
+  return db.getPlaylistTracks(playlistId);
+});
+
+ipcMain.handle('get-collection-dashboard', () => {
+  return db.getCollectionDashboard();
+});
+
+ipcMain.handle('get-track-listening-context', (_, trackId: string) => {
+  return db.getTrackListeningContext(trackId);
+});
+
+ipcMain.handle('record-play-event', (_, trackId: string) => {
+  db.recordPlayEvent(trackId);
+});
+
+ipcMain.handle('get-album-collection-state', (_, albumId: string) => {
+  return db.getAlbumCollectionState(albumId);
+});
+
+ipcMain.handle('save-album-collection-state', (_, albumId: string, note: string, isFavorite: boolean) => {
+  db.saveAlbumCollectionState(albumId, note, isFavorite);
+});
+
+ipcMain.handle('get-app-settings', () => {
+  return db.getAppSettings();
+});
+
+ipcMain.handle('update-app-settings', (_, patch) => {
+  return db.updateAppSettings(patch);
+});
+
+ipcMain.handle('reset-app-settings', () => {
+  return db.resetAppSettings();
+});
+
+ipcMain.handle('clear-artwork-cache', () => {
+  db.clearArtworkCache();
+});
+
+ipcMain.handle('clear-listening-history', () => {
+  db.clearListeningHistory();
+});
+
+ipcMain.handle('create-playlist', (_, name: string, description?: string) => {
+  return db.createPlaylist(name, description);
+});
+
+ipcMain.handle('rename-playlist', (_, playlistId: string, name: string) => {
+  db.renamePlaylist(playlistId, name);
+});
+
+ipcMain.handle('update-playlist-description', (_, playlistId: string, description: string) => {
+  db.updatePlaylistDescription(playlistId, description);
+});
+
+ipcMain.handle('delete-playlist', (_, playlistId: string) => {
+  db.deletePlaylist(playlistId);
+});
+
+ipcMain.handle('add-tracks-to-playlist', (_, playlistId: string, trackIds: string[]) => {
+  return db.addTracksToPlaylist(playlistId, trackIds);
+});
+
+ipcMain.handle('remove-track-from-playlist', (_, playlistId: string, trackId: string) => {
+  db.removeTrackFromPlaylist(playlistId, trackId);
+});
+
+ipcMain.handle('reorder-playlist-tracks', (_, playlistId: string, trackIds: string[]) => {
+  db.reorderPlaylistTracks(playlistId, trackIds);
 });
 
 ipcMain.handle('open-folder-dialog', async () => {
@@ -271,7 +313,7 @@ ipcMain.handle('show-in-folder', async (_, filePath: string) => {
 });
 
 // Metadata editing
-ipcMain.handle('update-track-metadata', async (_, trackId: string, metadata: { title: string; artist: string; album: string; track_number: number | null }) => {
+ipcMain.handle('update-track-metadata', async (_, trackId: string, metadata: { title: string; artist: string; album: string; album_artist: string; track_number: number | null }) => {
   try {
     await metadataEditor.updateTrackMetadata(trackId, metadata);
   } catch (error) {
@@ -280,7 +322,7 @@ ipcMain.handle('update-track-metadata', async (_, trackId: string, metadata: { t
   }
 });
 
-ipcMain.handle('bulk-update-track-metadata', async (_, trackIds: string[], updates: { artist?: string; album?: string }) => {
+ipcMain.handle('bulk-update-track-metadata', async (_, trackIds: string[], updates: { artist?: string; album?: string; album_artist?: string; renumber_from?: number | null }) => {
   try {
     await metadataEditor.bulkUpdateTrackMetadata(trackIds, updates);
   } catch (error) {
@@ -430,4 +472,3 @@ ipcMain.handle('fetch-lyrics', async (_, artist: string, title: string) => {
     }
   });
 });
-

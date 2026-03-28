@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { audioPlayer } from '../services/audioPlayer';
 import { visualizerService } from '../services/visualizerService';
 import { usePlayerStore } from '../store/playerStore';
+import { useAppSettingsStore } from '../store/appSettingsStore';
 
 type VisualizerMode = 'bars' | 'waveform' | 'circle';
 
@@ -10,10 +11,14 @@ interface AudioVisualizerProps {
   height?: number;
 }
 
-export default function AudioVisualizer({ mode = 'bars', height = 200 }: AudioVisualizerProps) {
+export default function AudioVisualizer({ mode = 'bars', height }: AudioVisualizerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const animationFrameRef = useRef<number | null>(null);
-  const { playbackState } = usePlayerStore();
+  const playbackState = usePlayerStore((state) => state.playbackState);
+  const performanceMode = useAppSettingsStore((state) => state.settings?.advanced.performance_mode ?? 'auto');
+  const playbackStateRef = useRef(playbackState);
+
+  playbackStateRef.current = playbackState;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -25,7 +30,7 @@ export default function AudioVisualizer({ mode = 'bars', height = 200 }: AudioVi
     // Set canvas size
     const updateCanvasSize = () => {
       canvas.width = canvas.offsetWidth || window.innerWidth;
-      canvas.height = height;
+      canvas.height = height ?? (canvas.offsetHeight || 200);
     };
     updateCanvasSize();
 
@@ -66,15 +71,31 @@ export default function AudioVisualizer({ mode = 'bars', height = 200 }: AudioVi
       };
     }
 
+    const drawIdleState = () => {
+      if (!canvas || !ctx) return;
+
+      ctx.fillStyle = 'rgba(10, 10, 15, 0.5)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = 'rgba(99, 102, 241, 0.1)';
+
+      if (mode === 'bars') {
+        const barCount = 64;
+        const barWidth = canvas.width / barCount;
+        for (let i = 0; i < barCount; i++) {
+          const barHeight = 2;
+          const x = i * barWidth;
+          ctx.fillRect(x, canvas.height / 2 - barHeight / 2, barWidth - 1, barHeight);
+        }
+      }
+    };
+
     const draw = () => {
       if (!canvas || !ctx) return;
 
       const dataArray = visualizerService.getFrequencyData();
 
       if (!dataArray) {
-        // Draw idle state when not initialized
-        ctx.fillStyle = 'rgba(10, 10, 15, 0.5)';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        drawIdleState();
         animationFrameRef.current = requestAnimationFrame(draw);
         return;
       }
@@ -86,24 +107,13 @@ export default function AudioVisualizer({ mode = 'bars', height = 200 }: AudioVi
       ctx.fillStyle = 'rgba(10, 10, 15, 0.5)';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      if (playbackState !== 'playing') {
-        // Draw idle state
-        ctx.fillStyle = 'rgba(99, 102, 241, 0.1)';
-        if (mode === 'bars') {
-          const barCount = 64;
-          const barWidth = canvas.width / barCount;
-          for (let i = 0; i < barCount; i++) {
-            const barHeight = 2;
-            const x = i * barWidth;
-            ctx.fillRect(x, canvas.height / 2 - barHeight / 2, barWidth - 1, barHeight);
-          }
-        }
-        animationFrameRef.current = requestAnimationFrame(draw);
+      if (playbackStateRef.current !== 'playing') {
+        drawIdleState();
         return;
       }
 
       if (mode === 'bars') {
-        drawBars(ctx, canvas, dataArray, bufferLength);
+        drawBars(ctx, canvas, dataArray, bufferLength, performanceMode);
       } else if (mode === 'waveform') {
         drawWaveform(ctx, canvas, dataArray, bufferLength);
       } else if (mode === 'circle') {
@@ -122,7 +132,7 @@ export default function AudioVisualizer({ mode = 'bars', height = 200 }: AudioVi
         animationFrameRef.current = null;
       }
     };
-  }, [mode, height, playbackState]);
+  }, [mode, height, playbackState, performanceMode]);
 
   // Handle window resize
   useEffect(() => {
@@ -130,7 +140,7 @@ export default function AudioVisualizer({ mode = 'bars', height = 200 }: AudioVi
       const canvas = canvasRef.current;
       if (canvas) {
         canvas.width = canvas.offsetWidth;
-        canvas.height = height;
+        canvas.height = height ?? (canvas.offsetHeight || 200);
       }
     };
 
@@ -141,8 +151,8 @@ export default function AudioVisualizer({ mode = 'bars', height = 200 }: AudioVi
   return (
     <canvas
       ref={canvasRef}
-      className="w-full"
-      style={{ height: `${height}px` }}
+      className="h-full w-full"
+      style={height ? { height: `${height}px` } : undefined}
     />
   );
 }
@@ -151,9 +161,10 @@ function drawBars(
   ctx: CanvasRenderingContext2D,
   canvas: HTMLCanvasElement,
   dataArray: Uint8Array,
-  bufferLength: number
+  bufferLength: number,
+  performanceMode: 'auto' | 'quality' | 'efficiency'
 ) {
-  const barCount = 64; // Limit bars for performance
+  const barCount = performanceMode === 'efficiency' ? 36 : performanceMode === 'quality' ? 80 : 64;
   const barWidth = canvas.width / barCount;
   const centerY = canvas.height / 2;
 
@@ -277,4 +288,3 @@ function drawCircle(
     ctx.stroke();
   }
 }
-

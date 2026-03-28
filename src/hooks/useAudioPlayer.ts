@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { usePlayerStore } from '../store/playerStore';
 import { audioPlayer } from '../services/audioPlayer';
-import { getTrackFilePath } from '../api/tauriCommands';
+import { getTrackFilePath, recordPlayEvent } from '../api/tauriCommands';
+import { useAppSettingsStore } from '../store/appSettingsStore';
 
 /**
  * Centralized audio player hook that manages playback state
@@ -10,14 +11,18 @@ import { getTrackFilePath } from '../api/tauriCommands';
 export function useAudioPlayer() {
   const {
     currentTrack,
+    currentTime,
+    duration,
     setPlaybackState,
     setCurrentTime,
+    setDuration,
     nextTrack,
-    repeat,
   } = usePlayerStore();
+  const settings = useAppSettingsStore((state) => state.settings);
 
   const isPlayingRef = useRef(false);
   const isInitializedRef = useRef(false);
+  const recordedTrackIdRef = useRef<string | null>(null);
 
   // Initialize audio player listeners once - this should never cleanup
   useEffect(() => {
@@ -34,9 +39,21 @@ export function useAudioPlayer() {
       setCurrentTime(time);
     });
 
+    audioPlayer.setOnDurationChange((duration) => {
+      setDuration(duration || usePlayerStore.getState().currentTrack?.duration_ms || 0);
+    });
+
+    audioPlayer.setOnTrackStart((track) => {
+      recordedTrackIdRef.current = settings?.playback.history_threshold === 'start' && settings.collection.record_listening_history
+        ? track.id
+        : null;
+
+      if (settings?.collection.record_listening_history && settings.playback.history_threshold === 'start') {
+        void recordPlayEvent(track.id);
+      }
+    });
+
     audioPlayer.setOnTrackEnd(async () => {
-      const { repeat } = usePlayerStore.getState();
-      
       // nextTrack now handles source-aware playback with queue priority
       const hasNext = await nextTrack();
       if (hasNext) {
@@ -44,33 +61,15 @@ export function useAudioPlayer() {
         if (updatedTrack) {
           playTrack(updatedTrack);
         }
-      } else if (repeat === 'all') {
-        // If repeat all is on, try again (nextTrack should handle looping)
-        const hasNextAfterRepeat = await nextTrack();
-        if (hasNextAfterRepeat) {
-          const updatedTrack = usePlayerStore.getState().currentTrack;
-          if (updatedTrack) {
-            playTrack(updatedTrack);
-          }
-        }
       }
     });
-
-    // Also sync time periodically to ensure it updates even if events are missed
-    const timeSyncInterval = setInterval(() => {
-      if (audioPlayer.getState() === 'playing') {
-        const currentTime = audioPlayer.getCurrentTime();
-        setCurrentTime(currentTime);
-      }
-    }, 100);
 
     // Don't cleanup - these listeners should persist for the app lifetime
     // The cleanup will only happen when the app unmounts
     return () => {
       console.log('[useAudioPlayer] App unmounting, cleaning up');
-      clearInterval(timeSyncInterval);
     };
-  }, [setPlaybackState, setCurrentTime, nextTrack, repeat]);
+  }, [setPlaybackState, setCurrentTime, setDuration, nextTrack, settings?.collection.record_listening_history, settings?.playback.history_threshold]);
 
   // Play track when currentTrack changes (but only if not already playing the same track)
   useEffect(() => {
@@ -95,6 +94,32 @@ export function useAudioPlayer() {
     }
   }, [currentTrack?.id, setPlaybackState]);
 
+  useEffect(() => {
+    if (!currentTrack || !settings?.collection.record_listening_history) {
+      return;
+    }
+
+    if (recordedTrackIdRef.current === currentTrack.id) {
+      return;
+    }
+
+    const threshold = settings.playback.history_threshold;
+    let shouldRecord = false;
+
+    if (threshold === '30s') {
+      shouldRecord = currentTime >= 30_000;
+    } else if (threshold === '50%') {
+      shouldRecord = duration > 0 && currentTime >= duration * 0.5;
+    }
+
+    if (!shouldRecord) {
+      return;
+    }
+
+    recordedTrackIdRef.current = currentTrack.id;
+    void recordPlayEvent(currentTrack.id);
+  }, [currentTrack?.id, currentTime, duration, settings?.collection.record_listening_history, settings?.playback.history_threshold]);
+
   const playTrack = async (track: typeof currentTrack) => {
     if (!track) return;
     
@@ -104,6 +129,7 @@ export function useAudioPlayer() {
       if (!filePath) {
         throw new Error('File path not found for track');
       }
+      setDuration(track.duration_ms || 0);
       await audioPlayer.playTrack(track, filePath);
       isPlayingRef.current = false;
     } catch (error) {
@@ -114,4 +140,3 @@ export function useAudioPlayer() {
 
   return { playTrack };
 }
-
