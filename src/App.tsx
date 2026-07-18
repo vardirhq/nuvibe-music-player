@@ -185,9 +185,9 @@ function App() {
           <div className={`${sidebarHeaderClass} relative`} style={{ borderBottom: '1px solid var(--panel-border)' }}>
             <div className="absolute inset-x-0 top-0 h-24 pointer-events-none" style={{ background: 'linear-gradient(135deg, var(--panel-muted-strong), transparent 70%)' }} />
             <div className="flex items-center gap-4 relative z-10">
-              <img 
-                src="/logo.png" 
-                alt="Nuvibe Music Player Logo" 
+              <img
+                src="/logo.svg"
+                alt="Nuvibe Music Player Logo"
                 className="w-12 h-12 rounded-2xl shadow-lg"
                 onError={(e) => {
                   // Hide logo if it fails to load
